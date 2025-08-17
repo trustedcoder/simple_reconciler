@@ -9,39 +9,41 @@ from reconciliation.utils import (
 )
 
 class ReconcileView(APIView):
+    """
+    API view to handle the reconciliation of two CSV files.
+    """
     def post(self, request):
+        """
+        Handles the POST request for reconciling two CSV files.
+        """
         serializer = ReconcileSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        # Access validated files
+
+        # Get the uploaded files from the serializer
         source_file = serializer.validated_data['source']
         target_file = serializer.validated_data['target']
 
-        # Read CSVs
-        src_headers, src_rows_raw = read_csv_to_dict(source_file)
-        tgt_headers, tgt_rows_raw = read_csv_to_dict(target_file)
+        # Read and process the CSV files
+        try:
+            src_headers, src_rows_raw = read_csv_to_dict(source_file)
+            tgt_headers, tgt_rows_raw = read_csv_to_dict(target_file)
+        except ValueError as e:
+            return Response({"errors": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Normalize
-        src_rows = normalize_rows(
-            src_rows_raw,
-            date_fields=[],
-            numeric_fields=[],
-        )
-        tgt_rows = normalize_rows(
-            tgt_rows_raw,
-            date_fields=[],
-            numeric_fields=[],
-        )
+        # Normalize the data for comparison
+        src_rows = normalize_rows(src_rows_raw)
+        tgt_rows = normalize_rows(tgt_rows_raw)
 
-        # Determine id_field if missing
-        if src_headers:
-            id_field = src_headers[0]
-        else:
+        # Determine the ID field to use for reconciliation (assumes the first column is the ID)
+        if not src_headers:
             return Response({"errors": {"id_field": "Could not infer id_field (no headers)."}}, status=400)
+        id_field = src_headers[0]
 
-        # Reconcile
+        # Perform the reconciliation
         missing_in_target, missing_in_source, discrepancies = reconcile(src_rows, tgt_rows, id_field)
 
+        # Return the reconciliation results
         return Response(
             {
                 "message": "Files received successfully",
