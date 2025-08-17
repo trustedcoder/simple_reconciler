@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 
 def normalize_value(value, *, case_insensitive=True, strip_whitespace=True):
+    """Normalize a single value by stripping whitespace, converting to lowercase, and attempting to parse dates and numbers."""
     if value is None:
         return None
     if isinstance(value, bytes):
@@ -15,23 +16,20 @@ def normalize_value(value, *, case_insensitive=True, strip_whitespace=True):
     if isinstance(value, str) and value == "":
         return ""
 
-    # Try date parsing
+    # Attempt to parse the value as a date or number
     if is_date_string(value):
-        if isinstance(value, str):
-            try:
-                dt = dateparser.parse(value)
-                if dt.year and 1 <= dt.month <= 12:
-                    return dt.date().isoformat()
-            except Exception:
-                pass
+        try:
+            dt = dateparser.parse(value)
+            if dt.year and 1 <= dt.month <= 12:
+                return dt.date().isoformat()
+        except Exception:
+            pass
 
-    # Try numeric normalization
     if isinstance(value, str):
         try:
             num_value = value.replace(",", "")
             if is_number(num_value):
-                d = Decimal(num_value)
-                return format(d)
+                return format(Decimal(num_value))
         except (InvalidOperation, AttributeError):
             pass
 
@@ -40,6 +38,7 @@ def normalize_value(value, *, case_insensitive=True, strip_whitespace=True):
     return value
 
 def read_csv_to_dict(file_obj):
+    """Read a CSV file into a list of dictionaries."""
     content = file_obj.read()
     if isinstance(content, bytes):
         content = content.decode("utf-8", errors="ignore")
@@ -48,18 +47,16 @@ def read_csv_to_dict(file_obj):
     if reader.fieldnames is None:
         raise ValueError("CSV file has no header row.")
     headers = [h.strip() for h in reader.fieldnames]
-    rows = []
-    for row in reader:
-        clean = {h.strip(): (v if v is not None else "") for h, v in row.items()}
-        rows.append(clean)
+    rows = [{h.strip(): (v if v is not None else "") for h, v in row.items()} for row in reader]
     return headers, rows
 
 def normalize_rows(rows, *, case_insensitive=True, strip_whitespace=True, date_fields=None, numeric_fields=None):
+    """Normalize all values in a list of dictionaries."""
     date_fields = set(date_fields or [])
     numeric_fields = set(numeric_fields or [])
-    out = []
+    normalized_rows = []
     for r in rows:
-        newr = {}
+        new_row = {}
         for k, v in r.items():
             if k in date_fields:
                 try:
@@ -73,11 +70,12 @@ def normalize_rows(rows, *, case_insensitive=True, strip_whitespace=True, date_f
                     val = v
             else:
                 val = normalize_value(v, case_insensitive=case_insensitive, strip_whitespace=strip_whitespace)
-            newr[k] = val
-        out.append(newr)
-    return out
+            new_row[k] = val
+        normalized_rows.append(new_row)
+    return normalized_rows
 
 def is_number(s):
+    """Check if a string can be converted to a float."""
     try:
         float(s)
         return True
@@ -85,17 +83,13 @@ def is_number(s):
         return False
 
 def is_date_string(value):
-    if not isinstance(value, str) or value.strip() == "":
+    """Check if a string is likely a date."""
+    if not isinstance(value, str) or not value.strip():
         return False
     s = value.strip()
-
-    # Reject if it's just a number (like "1", "2025")
     if s.isdigit():
         return False
-
-    # check if the string contains at least one date-like separator or month name
-    date_like = re.search(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[a-zA-Z]{3,}", s)
-    if not date_like:
+    if not re.search(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|[a-zA-Z]{3,}", s):
         return False
     try:
         dt = dateparser.parse(s)
@@ -106,6 +100,7 @@ def is_date_string(value):
     return False
 
 def index_rows(rows, id_field=None):
+    """Index a list of dictionaries by a specified ID field."""
     if not rows:
         return {}, id_field
     if not id_field:
@@ -119,40 +114,32 @@ def index_rows(rows, id_field=None):
     return index, id_field
 
 def reconcile(source_rows, target_rows, id_field):
+    """Reconcile two lists of dictionaries based on a common ID field."""
     src_index, _ = index_rows(source_rows, id_field)
     tgt_index, _ = index_rows(target_rows, id_field)
-
-
 
     src_keys = set(src_index.keys())
     tgt_keys = set(tgt_index.keys())
 
-
+    # Find records that are in one file but not the other
     missing_in_target = sorted(src_keys - tgt_keys)
     missing_in_source = sorted(tgt_keys - src_keys)
 
-    common = src_keys & tgt_keys
-
+    # Find records that are in both files but have different values
     discrepancies = []
-
-    fields = set()
-    if source_rows:
-        fields.update(source_rows[0].keys())
-    if target_rows:
-        fields.update(target_rows[0].keys())
-    fields.discard(id_field)
-    compare_fields = sorted(fields)
-
-    for k in sorted(common):
-        s = src_index[k]
-        t = tgt_index[k]
-        diffs = {}
-        for f in compare_fields:
-            sv = s.get(f, "")
-            tv = t.get(f, "")
-            if sv != tv:
-                diffs[f] = {"source": sv, "target": tv}
-        if diffs:
-            discrepancies.append({"id": k, "differences": diffs})
+    common_keys = src_keys & tgt_keys
+    if source_rows and target_rows:
+        compare_fields = sorted(set(source_rows[0].keys()) | set(target_rows[0].keys()) - {id_field})
+        for k in sorted(common_keys):
+            s = src_index[k]
+            t = tgt_index[k]
+            diffs = {}
+            for f in compare_fields:
+                sv = s.get(f, "")
+                tv = t.get(f, "")
+                if sv != tv:
+                    diffs[f] = {"source": sv, "target": tv}
+            if diffs:
+                discrepancies.append({"id": k, "differences": diffs})
 
     return missing_in_target, missing_in_source, discrepancies

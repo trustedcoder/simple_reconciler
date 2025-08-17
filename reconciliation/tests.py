@@ -6,19 +6,20 @@ import csv
 import io
 
 def create_csv_file(file_name, fieldnames, data):
+    """Helper function to create an in-memory CSV file for testing."""
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
-    for row in data:
-        writer.writerow(row)
+    writer.writerows(data)
     output.seek(0)
     return SimpleUploadedFile(file_name, output.getvalue().encode("utf-8"), content_type="text/csv")
 
 class ReconcileAPITest(TestCase):
     def test_reconcile_api_post(self):
         """
-        Test the reconcile API POST endpoint with sample CSV files created from a list of dictionaries.
+        Test the reconcile API POST endpoint with sample CSV files.
         """
+        # Define the data for the source and target CSV files
         fieldnames = ["id", "name", "amount", "date_created"]
         source_data = [
             {"id": 1, "name": "apple", "amount": 10, "date_created": "2023-01-01"},
@@ -31,19 +32,19 @@ class ReconcileAPITest(TestCase):
             {"id": 4, "name": "date", "amount": 40, "date_created": "2023-01-04"},
         ]
 
+        # Create in-memory CSV files
         source_file = create_csv_file("source.csv", fieldnames, source_data)
         target_file = create_csv_file("target.csv", fieldnames, target_data)
 
+        # Make a POST request to the reconcile API
         url = reverse("reconcile")
-        data = {
-            "source": source_file,
-            "target": target_file,
-        }
-
+        data = {"source": source_file, "target": target_file}
         response = self.client.post(url, data, format="multipart")
 
+        # Assert the response status code
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+        # Define the expected reconciliation results
         expected_response = {
             "message": "Files received successfully",
             "source_filename": "source.csv",
@@ -63,5 +64,5 @@ class ReconcileAPITest(TestCase):
             ]
         }
 
-        self.maxDiff = None
+        # Assert that the response data matches the expected results
         self.assertDictEqual(response.data, expected_response)
