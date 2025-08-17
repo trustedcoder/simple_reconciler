@@ -121,7 +121,6 @@ def index_rows(rows, id_field=None):
 def reconcile(source_rows, target_rows, id_field):
     src_index, _ = index_rows(source_rows, id_field)
     tgt_index, _ = index_rows(target_rows, id_field)
-    print(src_index)
 
 
 
@@ -143,7 +142,6 @@ def reconcile(source_rows, target_rows, id_field):
         fields.update(target_rows[0].keys())
     fields.discard(id_field)
     compare_fields = sorted(fields)
-    print(compare_fields)
 
     for k in sorted(common):
         s = src_index[k]
